@@ -19,6 +19,9 @@ dependencies = [
     "accelerate>=0.29",
 ]
 
+[project.scripts]
+pyt-plus = "pyt_plus.cli:main"
+
 [dependency-groups]
 dev = ["pytest>=8.0", "httpx>=0.27"]
 

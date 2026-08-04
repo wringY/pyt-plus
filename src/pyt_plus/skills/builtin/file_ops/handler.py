@@ -16,9 +16,16 @@ def _workdir() -> Path:
 
 
 def _safe_path(rel: str) -> Path:
-    """把相对路径解析为绝对路径，并确认它没有逃出工作目录。"""
-    p = (_workdir() / rel).resolve()
-    if not str(p).startswith(str(_workdir())):
+    """把相对路径解析为绝对路径，并确认它没有逃出工作目录。
+
+    注意：不能用 str(p).startswith(str(workdir)) 做前缀检查——它会漏过兄弟
+    目录前缀碰撞：工作目录为 /tmp/wp 时，../wp-evil/secret resolve 后是
+    /tmp/wp-evil/secret，字符串前缀仍是 /tmp/wp，startswith 会错误放行。
+    改用 is_relative_to 做路径语义比较，才能真正判定 p 是否落在 workdir 之内。
+    """
+    workdir = _workdir()
+    p = (workdir / rel).resolve()
+    if not p.is_relative_to(workdir):
         raise ValueError(f"路径 '{rel}' 越出了工作目录，已拒绝")
     return p
 

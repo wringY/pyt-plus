@@ -29,25 +29,40 @@ class TaskRunner:
         thread = threading.Thread(target=self._run, args=(task_id, task, llm_spec), daemon=True)
         thread.start()
 
-    def _run(self, task_id: int, task: str, llm_spec: str) -> None:
+    def _publish(self, task_id: int, event_dict: dict) -> None:
+        """把一条事件「落库 → 编号 → 广播」的完整链路单独抽出。
+
+        为什么抽方法：原本这段逻辑嵌在 _run 的 on_event 闭包里，测试无法复用，
+        只能手写 seq 造假事件——回归测试就退化成同义反复（断言被测代码用自己
+        的输出验证自己）。抽成方法后，测试可调 runner._publish 走真实链路产生
+        带 seq 的事件，回归才有意义。
+        """
+        # 每次重新查库拿最新快照：on_event 闭包持有的 rec 可能是任务启动时的
+        # 旧 detached 实例，跨多次 publish 后 events_json 已陈旧，seq 会错乱。
         rec = self._store.get(task_id)
+        rec.append_event(event_dict)
+        self._store.update(rec)
+        # 1-based 单调序号：用 append 后的事件数即可，方便客户端去重
+        # （回放历史与实时队列在订阅间隙可能重叠，seq 让客户端判重）。
+        seq = len(rec.events())
+        for q in self._subscribers.get(task_id, []):
+            # 线程 -> 事件循环：queue 的 put_nowait 在 CPython 对 asyncio.Queue
+            # 非线程安全，这里用 loop.call_soon_threadsafe 更严谨；
+            # 简化起见用 put_nowait（单事件循环教学项目可接受，docs 中说明）
+            try:
+                q.put_nowait({"seq": seq, **event_dict})
+            except asyncio.QueueFull:
+                pass
 
+    def _run(self, task_id: int, task: str, llm_spec: str) -> None:
+        # on_event 闭包只负责把 Agent 事件转 dict，落库/编号/广播全交给 _publish，
+        # 保证生产路径与测试路径走同一条逻辑。
         def on_event(event):
-            d = event.to_dict()
-            rec.append_event(d)
-            self._store.update(rec)
-            # 1-based 单调序号：用 append 后的事件数即可，方便客户端去重
-            # （回放历史与实时队列在订阅间隙可能重叠，seq 让客户端判重）。
-            seq = len(rec.events())
-            for q in self._subscribers.get(task_id, []):
-                # 线程 -> 事件循环：queue 的 put_nowait 在 CPython 对 asyncio.Queue
-                # 非线程安全，这里用 loop.call_soon_threadsafe 更严谨；
-                # 简化起见用 put_nowait（单事件循环教学项目可接受，docs 中说明）
-                try:
-                    q.put_nowait({"seq": seq, **d})
-                except asyncio.QueueFull:
-                    pass
+            self._publish(task_id, event.to_dict())
 
+        # 任务级 rec：用于写最终 result/status。事件落库由 _publish 各自查库，
+        # 不复用此处的 detached rec，避免 events_json 陈旧导致 seq 错乱。
+        rec = self._store.get(task_id)
         try:
             registry = SkillLoader(BUILTIN_SKILLS_DIR).load_all()
             agent = Agent(create_llm(llm_spec), registry, on_event=on_event)

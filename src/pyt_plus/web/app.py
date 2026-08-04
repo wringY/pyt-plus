@@ -21,6 +21,10 @@ def create_app(db_url: str = "sqlite:///data/pyt_plus.db") -> FastAPI:
     app = FastAPI(title="pyt-plus", description="手写 Manus 式通用 Agent")
     store = Store(db_url)
     runner = TaskRunner(store)
+    # 挂到 app.state：测试可由此拿到内部 store/runner 实例，用真实路径
+    # 造事件而不必手写 seq（生产代码不读这两个属性）。
+    app.state.store = store
+    app.state.runner = runner
     app.include_router(build_router(store, runner))
     app.include_router(build_ws_router(store, runner))
 

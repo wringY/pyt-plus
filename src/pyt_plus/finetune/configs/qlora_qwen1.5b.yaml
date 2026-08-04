@@ -1,0 +1,16 @@
+# LoRA 微调配置 —— 所有超参集中在 YAML，训练脚本零硬编码
+base_model: Qwen/Qwen2.5-1.5B-Instruct
+train_file: data/sft_train.jsonl
+output_dir: data/adapter
+lora:
+  r: 16               # 秩：越大容量越大，8-32 是常用甜点区
+  alpha: 32           # 缩放系数，常取 2r
+  dropout: 0.05
+  target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+training:
+  epochs: 3
+  batch_size: 2       # M 系列 Mac 内存有限，小 batch + 梯度累积
+  grad_accum: 8       # 等效 batch = 2*8 = 16
+  lr: 2.0e-4
+  max_seq_len: 1024
+  logging_steps: 5

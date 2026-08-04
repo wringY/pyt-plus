@@ -157,6 +157,7 @@ pyt-plus/
 
 | 文档 | 主题 |
 |---|---|
+| [docs/00-prerequisites.md](docs/00-prerequisites.md) | **零基础前置**：模型是什么、参数与内存换算、Mac 本地跑模型三条路、LoRA 直觉 |
 | [docs/01-architecture.md](docs/01-architecture.md) | 整体架构：四层依赖、为什么不用 LangChain、事件流解耦 CLI/Web |
 | [docs/02-skills-system.md](docs/02-skills-system.md) | 技能包契约、loader 动态 import、开放-封闭原则 |
 | [docs/03-agent-core.md](docs/03-agent-core.md) | ReAct 协议设计、self-healing 重试、Planner、MockLLM 测试法 |
@@ -167,7 +168,7 @@ pyt-plus/
 
 ## 学习路径建议
 
-按 `01 → 05` 顺序读，每篇都附「动手实验」：
+按 `00 → 05` 顺序读，每篇都附「动手实验」（零基础从 00 开始，有基础可跳到 01）：
 
 1. **架构** —— 先建立全局视图，理解四层依赖与事件流。
 2. **技能系统** —— Agent 的「手」，最简单的扩展点，先在这里动手。

@@ -1,1 +1,131 @@
-<!doctype html><title>pyt-plus</title>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pyt-plus · 手写 Manus</title>
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<style>
+  /* 深色极简风：注意力集中在 Agent 的执行流上 */
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: -apple-system, "PingFang SC", sans-serif; background: #0f1115; color: #e6e6e6; height: 100vh; display: flex; flex-direction: column; }
+  header { padding: 10px 16px; border-bottom: 1px solid #262a33; display: flex; gap: 12px; align-items: center; }
+  header h1 { font-size: 16px; }
+  select, input, button { background: #1a1e27; color: #e6e6e6; border: 1px solid #333a47; border-radius: 6px; padding: 6px 10px; font-size: 13px; }
+  button { cursor: pointer; background: #2f6feb; border-color: #2f6feb; }
+  main { flex: 1; display: flex; min-height: 0; }
+  /* 左栏：任务列表 */
+  aside { width: 280px; border-right: 1px solid #262a33; display: flex; flex-direction: column; }
+  .new-task { padding: 12px; display: flex; gap: 8px; border-bottom: 1px solid #262a33; }
+  .new-task input { flex: 1; }
+  .task-item { padding: 10px 12px; border-bottom: 1px solid #1c2029; cursor: pointer; font-size: 13px; }
+  .task-item.active { background: #1a2233; }
+  .task-item .status { float: right; font-size: 12px; opacity: .7; }
+  /* 右栏：事件流 */
+  section.flow { flex: 1; overflow-y: auto; padding: 20px 24px; }
+  .card { max-width: 720px; margin: 0 auto 12px; padding: 12px 16px; border-radius: 10px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; word-break: break-all; }
+  .plan   { background: #1c2b1f; border: 1px solid #2f5138; }
+  .thought{ background: #161a22; border: 1px solid #262a33; opacity: .85; }
+  .action { background: #1a2233; border: 1px solid #2f4a7a; font-family: ui-monospace, monospace; font-size: 13px; }
+  .observation { background: #12161d; border: 1px solid #232833; font-family: ui-monospace, monospace; font-size: 12.5px; opacity: .8; }
+  .final_answer { background: #12332a; border: 1px solid #1f7a5c; }
+  .error  { background: #331a1a; border: 1px solid #7a2f2f; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 10px; background: #2a3140; margin-bottom: 6px; }
+  .empty { text-align: center; opacity: .4; margin-top: 30vh; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>🧠 pyt-plus · 手写 Manus</h1>
+    <select v-model="llm">
+      <option v-for="l in llms" :value="l.spec">{{ l.label }}</option>
+    </select>
+  </header>
+  <main>
+    <aside>
+      <div class="new-task">
+        <input v-model="newTask" placeholder="输入任务，回车创建" @keyup.enter="createTask">
+        <button @click="createTask">创建</button>
+      </div>
+      <div style="overflow-y:auto">
+        <div v-for="t in tasks" class="task-item" :class="{active: t.id === currentId}" @click="openTask(t.id)">
+          <span class="status">{{ statusLabel(t.status) }}</span>
+          {{ t.task }}
+        </div>
+      </div>
+    </aside>
+    <section class="flow">
+      <div v-if="!currentId" class="empty">← 创建或选择一个任务</div>
+      <div v-for="(e, i) in events" :key="i" class="card" :class="e.kind">
+        <span class="tag">{{ tagLabel(e.kind) }}</span>
+        <div v-if="e.kind === 'plan'">{{ e.data.steps.map((s,i)=>`${i+1}. ${s}`).join('\n') }}</div>
+        <div v-else-if="e.kind === 'action'">{{ e.data.skill }}({{ JSON.stringify(e.data.args) }})</div>
+        <div v-else>{{ e.data.text ?? e.data.message }}</div>
+      </div>
+      <div v-if="result" class="card final_answer"><span class="tag">任务结果</span><div>{{ result }}</div></div>
+    </section>
+  </main>
+</div>
+<script>
+const { createApp, ref, onMounted } = Vue;
+
+createApp({
+  setup() {
+    const tasks = ref([]), llms = ref([]), events = ref([]);
+    const newTask = ref(""), llm = ref("mock");
+    const currentId = ref(null), result = ref("");
+    let socket = null;
+
+    const statusLabel = s => ({running: "⏳ 运行中", done: "✅ 完成", failed: "❌ 失败"}[s] ?? s);
+    const tagLabel = k => ({plan: "📋 计划", thought: "💭 思考", action: "🔧 工具调用",
+      observation: "👁 观察", final_answer: "✅ 回答", error: "⚠️ 错误"}[k] ?? k);
+
+    async function refreshTasks() { tasks.value = await (await fetch("/api/tasks")).json(); }
+
+    async function createTask() {
+      if (!newTask.value.trim()) return;
+      const resp = await fetch("/api/tasks", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({task: newTask.value, llm: llm.value}),
+      });
+      const { id } = await resp.json();
+      newTask.value = "";
+      await refreshTasks();
+      openTask(id);
+    }
+
+    function openTask(id) {
+      currentId.value = id; events.value = []; result.value = "";
+      socket?.close();
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      socket = new WebSocket(`${proto}://${location.host}/ws/tasks/${id}`);
+      socket.onmessage = (msg) => {
+        const e = JSON.parse(msg.data);
+        if (e.kind === "_status") { refreshTasks(); loadResult(id); return; }
+        events.value.push(e);
+        // 自动滚到底部，跟住 Agent 的脚步
+        requestAnimationFrame(() => {
+          const flow = document.querySelector("section.flow");
+          flow.scrollTop = flow.scrollHeight;
+        });
+      };
+    }
+
+    async function loadResult(id) {
+      const d = await (await fetch(`/api/tasks/${id}`)).json();
+      if (d.id === currentId.value) result.value = d.result ?? "";
+    }
+
+    onMounted(async () => {
+      llms.value = await (await fetch("/api/llms")).json();
+      await refreshTasks();
+    });
+
+    return { tasks, llms, events, newTask, llm, currentId, result,
+             statusLabel, tagLabel, createTask, openTask };
+  },
+}).mount("#app");
+</script>
+</body>
+</html>

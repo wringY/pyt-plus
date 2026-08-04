@@ -36,12 +36,15 @@ class TaskRunner:
             d = event.to_dict()
             rec.append_event(d)
             self._store.update(rec)
+            # 1-based 单调序号：用 append 后的事件数即可，方便客户端去重
+            # （回放历史与实时队列在订阅间隙可能重叠，seq 让客户端判重）。
+            seq = len(rec.events())
             for q in self._subscribers.get(task_id, []):
                 # 线程 -> 事件循环：queue 的 put_nowait 在 CPython 对 asyncio.Queue
                 # 非线程安全，这里用 loop.call_soon_threadsafe 更严谨；
                 # 简化起见用 put_nowait（单事件循环教学项目可接受，docs 中说明）
                 try:
-                    q.put_nowait(d)
+                    q.put_nowait({"seq": seq, **d})
                 except asyncio.QueueFull:
                     pass
 

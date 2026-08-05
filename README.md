@@ -163,6 +163,7 @@ pyt-plus/
 | [docs/03-agent-core.md](docs/03-agent-core.md) | ReAct 协议设计、self-healing 重试、Planner、MockLLM 测试法 |
 | [docs/04-finetune.md](docs/04-finetune.md) | 数据合成、LoRA、completion-only loss、M 系列 Mac 训练建议 |
 | [docs/05-web.md](docs/05-web.md) | FastAPI 结构、线程↔asyncio.Queue 桥、WebSocket 回放+seq 去重 |
+| [docs/06-finetune-retro.md](docs/06-finetune-retro.md) | **微调实战复盘**：三轮真实实验、指标饱和陷阱、数据分布决定行为边界 |
 
 设计文档：[docs/superpowers/specs/2026-08-03-pyt-plus-design.md](docs/superpowers/specs/2026-08-03-pyt-plus-design.md)
 
@@ -175,5 +176,6 @@ pyt-plus/
 3. **Agent 内核** —— 项目心脏：ReAct 协议 + self-healing + Planner。
 4. **微调** —— 闭环关键：数据从技能来，模型回 Agent 去。
 5. **Web** —— 把前面三件事变成可点的产品形态。
+6. **复盘** —— 三轮真实微调实验的坑与结论（跑过微调后再读最有共鸣）。
 
 读完五篇，你应当能：解释 ReAct 协议为什么这样设计、自己加一个技能、跑通微调闭环、说清 WebSocket 回放为什么「先订阅后回放」。

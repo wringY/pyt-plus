@@ -89,6 +89,39 @@ def _python_exec_sample(rng: random.Random, system: str) -> dict:
     ]}
 
 
+def _calc_then_write_sample(rng: random.Random, system: str) -> dict:
+    """多步轨迹样本：calculator → file_ops → final_answer。
+
+    为什么必须有这个模板（实测教训）：训练数据若全是单步任务，
+    模型对「多步任务何时收尾」泛化失败——它会在最后一步把 action 和
+    final_answer 同时输出（违反互斥协议）。教它收尾方式的唯一办法
+    就是给它看「两次 action 之后，单独一轮只含 final_answer」的示范。
+    """
+    a, b = rng.randint(2, 99), rng.randint(2, 99)
+    expr, answer = f"{a} + {b}", a + b
+    name = rng.choice(["result.txt", "answer.txt", "calc.txt"])
+    return {"messages": [
+        {"role": "system", "content": system},
+        {"role": "user", "content": f"任务：计算 {expr} 并把结果写入 {name}"},
+        {"role": "assistant", "content": json.dumps(
+            {"thought": "先调用 calculator 算出结果",
+             "action": {"skill": "calculator", "args": {"expression": expr}}},
+            ensure_ascii=False)},
+        {"role": "user", "content": f"技能执行结果：{answer}"},
+        {"role": "assistant", "content": json.dumps(
+            {"thought": "已得到结果，再调用 file_ops 写入文件",
+             "action": {"skill": "file_ops",
+                        "args": {"op": "write", "path": name, "content": str(answer)}}},
+            ensure_ascii=False)},
+        {"role": "user", "content": f"技能执行结果：已写入 {name}（{len(str(answer))} 字符）"},
+        # 收尾轮：只有 final_answer，绝不再带 action —— 这是本轮数据想教的核心行为
+        {"role": "assistant", "content": json.dumps(
+            {"thought": "两步都已完成，任务结束",
+             "final_answer": f"{expr} = {answer}，已写入 {name}"},
+            ensure_ascii=False)},
+    ]}
+
+
 def generate_dataset(n_per_template: int = 50, seed: int = 42) -> list[dict]:
     """生成 SFT 数据集。seed 固定 → 数据可复现（论文级好习惯）。"""
     rng = random.Random(seed)
@@ -100,6 +133,7 @@ def generate_dataset(n_per_template: int = 50, seed: int = 42) -> list[dict]:
         lambda: _file_write_sample(rng, system),
         lambda: _web_search_sample(rng, system),
         lambda: _python_exec_sample(rng, system),
+        lambda: _calc_then_write_sample(rng, system),
     ]
     data = [t() for t in templates for _ in range(n_per_template)]
     rng.shuffle(data)
